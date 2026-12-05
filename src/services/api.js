@@ -84,11 +84,37 @@ export const deleteCustomer = (id) => api.delete(`/customers/${id}`);
 /* ---------------- Stock Ledger ---------------- */
 export const getStockLedger = (product_id) => api.get("/stock-ledger", { params: { product_id } });
 
+// Merge legacy standalone subcategories and hierarchical category names.
+export const reportParentCategory = (value) => {
+  const parent = String(value ?? "").split(">")[0].trim();
+  const key = parent.toLowerCase();
+  if (["chargers", "battery chargers", "laptop chargers", "mobile chargers", "wireless chargers"].includes(key)) return "Chargers";
+  if (["cables", "ac cables", "dc cables", "power cables", "mobile cables", "display cables", "network cables", "usb cables", "connectors"].includes(key)) return "Cables";
+  if (["sensor", "sensors"].includes(key)) return "Sensors";
+  return parent || "Uncategorized";
+};
+
+export const mergeInventoryCategories = (rows) => {
+  const groups = new Map();
+  for (const source of rows) {
+    const category = reportParentCategory(source.category);
+    const key = category.toLowerCase();
+    const row = groups.get(key) || { category, product_count: 0, units: 0, purchase_value: 0, sale_value: 0, potential_profit: 0 };
+    for (const field of ["product_count", "units", "purchase_value", "sale_value", "potential_profit"]) {
+      const value = Number(source[field]);
+      if (!Number.isFinite(value)) throw new Error(`Invalid inventory value: ${field}`);
+      row[field] += value;
+    }
+    groups.set(key, row);
+  }
+  return [...groups.values()].sort((a,b) => b.purchase_value - a.purchase_value || a.category.localeCompare(b.category));
+};
+
 export const getInventoryValue = async (days = 0) => {
   try {
     const response = await api.get("/reports/inventory-value", { params: { days } });
     if (!Array.isArray(response.data)) throw new Error("Invalid inventory response");
-    return response;
+    return { ...response, data: mergeInventoryCategories(response.data) };
   } catch (error) {
     if ([401,403].includes(error.response?.status)) throw error;
     const response = await getProducts();
@@ -102,7 +128,7 @@ export const getInventoryValue = async (days = 0) => {
         if (!p.created_at || !Number.isFinite(new Date(p.created_at).getTime())) throw new Error("Missing product creation date");
         if (dateKey(new Date(p.created_at)) < cutoff) continue;
       }
-      const category = String(p.category ?? "").trim() || "Uncategorized";
+      const category = reportParentCategory(p.category);
       const [units, cost, price] = [p.stock, p.cost_price, p.selling_price].map(Number);
       if (![units,cost,price].every(Number.isFinite)) throw new Error("Invalid product prices or stock");
       const row = groups.get(category) || { category, product_count: 0, units: 0, purchase_value: 0, sale_value: 0, potential_profit: 0 };
@@ -113,10 +139,11 @@ export const getInventoryValue = async (days = 0) => {
       row.potential_profit += units * (price - cost);
       groups.set(category, row);
     }
-    return { ...response, data: [...groups.values()].sort((a,b) => b.purchase_value-a.purchase_value) };
+    return { ...response, data: mergeInventoryCategories([...groups.values()]) };
   }
 };
 
 export default api;
+
 
 
