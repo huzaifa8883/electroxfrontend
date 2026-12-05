@@ -159,20 +159,22 @@ export function Reports() {
   const [graph, setGraph] = useState([]);
   const [stats, setStats] = useState(null);
   const [topSellers, setTopSellers] = useState([]);
-  const [days, setDays] = useState(14);
+  const [days, setDays] = useState(0);
+  const [refresh, setRefresh] = useState(0);
   const [valuation, setValuation] = useState(null);
   const [valuationError, setValuationError] = useState("");
-  const loadValuation = () => {
+  useEffect(() => {
+    let active = true;
     setValuation(null);
     setValuationError("");
-    api.getInventoryValue()
+    api.getInventoryValue(days)
       .then(({ data }) => {
         if (!Array.isArray(data)) throw new Error("Invalid valuation response");
-        setValuation(data);
+        if (active) setValuation(data);
       })
-      .catch((err) => setValuationError(err.response?.data?.error || "Could not load inventory values."));
-  };
-  useEffect(() => { loadValuation(); }, []);
+      .catch((err) => { if (active) setValuationError(err.response?.data?.error || err.message || "Could not load inventory values."); });
+    return () => { active = false; };
+  }, [days, refresh]);
   const totals = (valuation || []).reduce((a, r) => {
     for (const k of Object.keys(a)) a[k] += Number(r[k] || 0);
     return a;
@@ -183,16 +185,16 @@ export function Reports() {
     api.getRevenueGraph(days)
       .then((r) => setGraph(Array.isArray(r.data) ? r.data : []))
       .catch(() => setGraph([]));
-  }, [days]);
+  }, [days, refresh]);
 
   useEffect(() => {
-    api.getStats()
+    api.getStats(days)
       .then((r) => setStats(r.data && typeof r.data === "object" ? r.data : null))
       .catch(() => setStats(null));
-    api.getTopSellers(5)
+    api.getTopSellers(5, days)
       .then((r) => setTopSellers(Array.isArray(r.data) ? r.data : []))
       .catch(() => setTopSellers([]));
-  }, []);
+  }, [days, refresh]);
 
   const max = Math.max(...graph.map((g) => Number(g.revenue)), 1);
   const margin = stats && Number(stats.total_revenue) > 0
@@ -209,10 +211,10 @@ export function Reports() {
           <p className="text-sm text-slate-400">Revenue, profit and sales performance at a glance.</p>
         </div>
         <div className="flex gap-1 p-1 rounded-lg bg-white/5 border border-white/10">
-          {[7, 14, 30].map((d) => (
+          {[0, 7, 14, 30].map((d) => (
             <button key={d} onClick={() => setDays(d)}
               className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${days === d ? "bg-cyan-500/20 text-cyan-300" : "text-slate-400 hover:text-white"}`}>
-              {d}D
+              {d === 0 ? "Lifetime" : `${d}D`}
             </button>
           ))}
         </div>
@@ -229,9 +231,9 @@ export function Reports() {
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div>
             <h3 className="text-white font-semibold">Inventory Valuation</h3>
-            <p className="text-xs text-slate-400 mt-1">Current stock at purchase and selling prices · independent of sales date filter</p>
+            <p className="text-xs text-slate-400 mt-1">{days === 0 ? "Current stock across all products" : `Current stock of products added in the last ${days} days (not historical stock movement)`}</p>
           </div>
-          <button onClick={loadValuation} className="btn-secondary"><RotateCcw size={14} /> Refresh</button>
+          <button onClick={() => setRefresh(n => n + 1)} className="btn-secondary"><RotateCcw size={14} /> Refresh</button>
         </div>
         {valuationError ? (
           <p role="alert" className="text-sm text-rose-400">{valuationError}</p>
@@ -277,13 +279,13 @@ export function Reports() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 rounded-2xl border border-white/10 bg-white/5 backdrop-blur-xl p-5">
-          <h3 className="text-white font-semibold mb-5">Revenue — Last {days} Days</h3>
+          <h3 className="text-white font-semibold mb-5">Revenue — {days === 0 ? "Lifetime" : `Last ${days} Days`}</h3>
           {graph.length > 0 ? (
-            <div className="flex items-end gap-2 h-48">
+            <div className="flex items-end gap-2 h-48 overflow-x-auto">
               {graph.map((g) => {
                 const height = (Number(g.revenue) / max) * 100;
                 return (
-                  <div key={g.day} className="group flex-1 flex flex-col items-center justify-end h-full relative">
+                  <div key={g.day} className="group flex-1 min-w-[16px] flex flex-col items-center justify-end h-full relative">
                     <div className="opacity-0 group-hover:opacity-100 transition-opacity absolute -top-6 text-[10px] text-cyan-300 font-semibold whitespace-nowrap">
                       Rs. {Number(g.revenue).toLocaleString()}
                     </div>
