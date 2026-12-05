@@ -160,6 +160,24 @@ export function Reports() {
   const [stats, setStats] = useState(null);
   const [topSellers, setTopSellers] = useState([]);
   const [days, setDays] = useState(14);
+  const [valuation, setValuation] = useState(null);
+  const [valuationError, setValuationError] = useState("");
+  const loadValuation = () => {
+    setValuation(null);
+    setValuationError("");
+    api.getInventoryValue()
+      .then(({ data }) => {
+        if (!Array.isArray(data)) throw new Error("Invalid valuation response");
+        setValuation(data);
+      })
+      .catch((err) => setValuationError(err.response?.data?.error || "Could not load inventory values."));
+  };
+  useEffect(() => { loadValuation(); }, []);
+  const totals = (valuation || []).reduce((a, r) => {
+    for (const k of Object.keys(a)) a[k] += Number(r[k] || 0);
+    return a;
+  }, { purchase_value: 0, sale_value: 0, potential_profit: 0, units: 0, product_count: 0 });
+  const money = (v) => `Rs. ${Number(v).toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   useEffect(() => {
     api.getRevenueGraph(days)
@@ -206,6 +224,56 @@ export function Reports() {
         <ReportStat icon={Percent} label="Profit Margin" value={`${margin}%`} accent="purple" />
         <ReportStat icon={Receipt} label="Sales Today" value={stats?.today_sales_count ?? 0} accent="amber" />
       </div>
+
+      <section className="space-y-4">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <h3 className="text-white font-semibold">Inventory Valuation</h3>
+            <p className="text-xs text-slate-400 mt-1">Current stock at purchase and selling prices · independent of sales date filter</p>
+          </div>
+          <button onClick={loadValuation} className="btn-secondary"><RotateCcw size={14} /> Refresh</button>
+        </div>
+        {valuationError ? (
+          <p role="alert" className="text-sm text-rose-400">{valuationError}</p>
+        ) : valuation === null ? (
+          <p className="text-sm text-slate-400 flex items-center gap-2"><Loader2 size={16} className="animate-spin" /> Loading inventory values…</p>
+        ) : (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <ReportStat icon={DollarSign} label="Total Purchase Value" value={money(totals.purchase_value)} accent="cyan" />
+              <ReportStat icon={Receipt} label="Total Sale Value" value={money(totals.sale_value)} accent="purple" />
+              <ReportStat icon={TrendingUp} label="Potential Gross Profit" value={money(totals.potential_profit)} accent="green" />
+              <ReportStat icon={BarChart3} label="Units in Stock" value={totals.units.toLocaleString()} accent="amber" />
+            </div>
+            <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
+              <h3 className="text-white font-semibold mb-4">Category-wise Inventory Value</h3>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm whitespace-nowrap">
+                  <thead className="text-slate-400 text-xs border-b border-white/10">
+                    <tr>{["Category", "Products", "Stock Units", "Purchase Value", "Sale Value", "Potential Profit"].map((h, i) => <th key={h} scope="col" className={`px-3 py-3 ${i ? "text-right" : "text-left"}`}>{h}</th>)}</tr>
+                  </thead>
+                  <tbody className="text-slate-200 divide-y divide-white/5">
+                    {valuation.map((r) => (
+                      <tr key={r.category}>
+                        <td className="px-3 py-3 font-medium">{r.category}</td>
+                        <td className="px-3 py-3 text-right">{Number(r.product_count).toLocaleString()}</td>
+                        <td className="px-3 py-3 text-right">{Number(r.units).toLocaleString()}</td>
+                        <td className="px-3 py-3 text-right">{money(r.purchase_value)}</td>
+                        <td className="px-3 py-3 text-right">{money(r.sale_value)}</td>
+                        <td className={`px-3 py-3 text-right ${Number(r.potential_profit) < 0 ? "text-rose-400" : "text-emerald-300"}`}>{money(r.potential_profit)}</td>
+                      </tr>
+                    ))}
+                    {!valuation.length && <tr><td colSpan={6} className="py-6 text-center text-slate-500">No inventory records yet.</td></tr>}
+                  </tbody>
+                  <tfoot className="border-t border-white/10 text-white font-semibold">
+                    <tr><td className="px-3 py-3">Total</td><td className="px-3 py-3 text-right">{totals.product_count.toLocaleString()}</td><td className="px-3 py-3 text-right">{totals.units.toLocaleString()}</td><td className="px-3 py-3 text-right">{money(totals.purchase_value)}</td><td className="px-3 py-3 text-right">{money(totals.sale_value)}</td><td className="px-3 py-3 text-right">{money(totals.potential_profit)}</td></tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+          </>
+        )}
+      </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 rounded-2xl border border-white/10 bg-white/5 backdrop-blur-xl p-5">
@@ -270,3 +338,4 @@ function ReportStat({ icon: Icon, label, value, accent }) {
     </div>
   );
 }
+
