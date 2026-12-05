@@ -89,7 +89,7 @@ export const reportParentCategory = (value) => {
   const parent = String(value ?? "").split(">")[0].trim();
   const key = parent.toLowerCase();
   if (["chargers", "battery chargers", "laptop chargers", "mobile chargers", "wireless chargers"].includes(key)) return "Chargers";
-  if (["cables", "ac cables", "dc cables", "power cables", "mobile cables", "display cables", "network cables", "usb cables", "connectors"].includes(key)) return "Cables";
+  if (["cables", "ac cables", "dc cables", "power cables", "mobile cables", "display cables", "network cables", "usb cables", "connectors", "others"].includes(key)) return "Cables";
   if (["sensor", "sensors"].includes(key)) return "Sensors";
   return parent || "Uncategorized";
 };
@@ -144,6 +144,5 @@ export const getInventoryValue = async (days = 0) => {
 };
 
 export default api;
-
 
 
