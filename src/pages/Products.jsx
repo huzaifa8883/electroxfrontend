@@ -38,6 +38,7 @@ export const CATEGORIES = [
 
   // New main category
   "Computer and Networking",
+  "Sensors",
 ];
 
 
@@ -292,8 +293,23 @@ export default function Products() {
       if (data?.website_error) {
         console.warn("Website sync warning:", data.website_error);
       }
-      setShowForm(false);
-      load();
+      if (editing) {
+        // Keep the existing list mounted and retain its order and scroll position.
+        const box = boxes.find((b) => String(b.id) === String(data.box_id));
+        setProducts((previous) => previous.map((p) =>
+          p.id === editing.id ? { ...p, ...data, box_number: box?.box_number ?? null } : p
+        ));
+        setDetail((previous) => previous?.id === editing.id ? { ...previous, ...data, box_number: box?.box_number ?? null } : previous);
+        setShowForm(false);
+        // Scroll only if the edited item is no longer in the viewport.
+        requestAnimationFrame(() => {
+          const item = document.getElementById(`product-${editing.id}`);
+          if (item) item.scrollIntoView({ block: "nearest", inline: "nearest" });
+        });
+      } else {
+        setShowForm(false);
+        load();
+      }
     } catch (err) {
       const msg = err.response?.data?.error || err.response?.data?.detail || "Couldn't save this product.";
       if (err.response?.status === 409 || /sku/i.test(msg)) {
@@ -405,6 +421,7 @@ export default function Products() {
             return (
               <div
                 key={p.id}
+                id={`product-${p.id}`}
                 className="group relative rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.07] to-white/[0.02] backdrop-blur-xl overflow-hidden hover:border-cyan-500/40 hover:shadow-lg hover:shadow-cyan-500/5 transition-all duration-300 cursor-pointer"
                 onClick={() => openDetail(p)}
               >
@@ -491,6 +508,7 @@ export default function Products() {
                 return (
                   <tr
                     key={p.id}
+                    id={`product-${p.id}`}
                     className="border-t border-white/5 hover:bg-white/5 cursor-pointer"
                     onClick={() => openDetail(p)}
                   >
@@ -921,4 +939,5 @@ function Field({ label, value, onChange, type = "text", required = false, placeh
     </div>
   );
 }
+
 
