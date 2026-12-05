@@ -84,5 +84,7 @@ export const deleteCustomer = (id) => api.delete(`/customers/${id}`);
 /* ---------------- Stock Ledger ---------------- */
 export const getStockLedger = (product_id) => api.get("/stock-ledger", { params: { product_id } });
 
+export const getInventoryValue = () => api.get("/reports/inventory-value");
+
 export default api;
 
