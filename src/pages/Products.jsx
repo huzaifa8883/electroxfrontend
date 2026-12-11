@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from "react";
 import {
   Plus, Pencil, Trash2, X, Package, Search, LayoutGrid, Table as TableIcon,
@@ -231,17 +230,20 @@ export default function Products() {
     const toUpload = files.slice(0, remaining);
     setUploading(true);
     try {
-      const urls = [];
+      const failures = [];
       for (const file of toUpload) {
-        const { data } = await api.uploadProductImage(file);
-        if (data?.url) urls.push(data.url);
+        try {
+          const { data } = await api.uploadProductImage(file);
+          if (!data?.url) throw new Error("Image upload returned no URL");
+          setForm((f) => {
+            const next = [...f.images, data.url].slice(0, MAX_IMAGES);
+            return { ...f, images: next, image_url: next[0] || f.image_url };
+          });
+        } catch (err) {
+          failures.push(`${file.name}: ${err.response?.data?.error || "Image upload failed"}`);
+        }
       }
-      setForm((f) => {
-        const next = [...f.images, ...urls].slice(0, MAX_IMAGES);
-        return { ...f, images: next, image_url: next[0] || f.image_url };
-      });
-    } catch (err) {
-      alert(err.response?.data?.error || "Image upload failed");
+      if (failures.length) alert(failures.join("\n"));
     } finally {
       setUploading(false);
       e.target.value = "";
@@ -809,7 +811,7 @@ export default function Products() {
                       )}
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/*,.heic,.heif,.avif,.tif,.tiff,.bmp,.ico"
                         multiple
                         className="hidden"
                         onChange={handleImagesChange}
@@ -828,7 +830,7 @@ export default function Products() {
                       )}
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/*,.heic,.heif,.avif,.tif,.tiff,.bmp,.ico"
                         capture="environment"
                         className="hidden"
                         onChange={handleImagesChange}
@@ -839,7 +841,7 @@ export default function Products() {
                 )}
               </div>
               <p className="text-[10px] text-slate-500 mt-1.5">
-                Gallery se select karo ya Camera se photo lo. First image cover hai — hover pe ★ se change.
+                Gallery ya Camera se photo lo. New images automatically WebP mein convert hongi (max 15 MB each). First image cover hai — hover pe ★ se change.
               </p>
             </div>
 
@@ -915,7 +917,7 @@ export default function Products() {
             </label>
 
             <button disabled={uploading || saving} className="btn-primary w-full disabled:opacity-60 disabled:cursor-not-allowed">
-              {saving ? (editing ? "Saving…" : "Creating…") : uploading ? "Uploading…" : editing ? "Save Changes" : "Create Product"}
+              {saving ? (editing ? "Saving…" : "Creating…") : uploading ? "Converting & uploading…" : editing ? "Save Changes" : "Create Product"}
             </button>
           </form>
         </div>
