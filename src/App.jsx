@@ -3,6 +3,7 @@ import Sidebar from "./components/Sidebar";
 import Header from "./components/Header";
 import Dashboard from "./pages/Dashboard";
 import Products from "./pages/Products";
+import DemandSellability from "./pages/DemandSellability";
 import BoxesView from "./pages/BoxesView";
 import Sales from "./pages/Sales";
 import SalesHistory from "./pages/SalesHistory";
@@ -17,6 +18,7 @@ import InstallPrompt from "./components/InstallPrompt";
 
 const TITLES = {
   dashboard: ["Dashboard", "Overview of your store performance"],
+  "demand-sellability": ["Demand & Sellability", "Directional product scoring · Pakistan market"],
   products: ["Products", "Catalogue, pricing and stock levels"],
   boxes: ["Boxes", "Physical storage tracking"],
   customers: ["Customers", "Manage customer records"],
@@ -30,6 +32,7 @@ const TITLES = {
 const PAGES = {
   dashboard: { component: Dashboard, module: "dashboard" },
   products: { component: Products, module: "products" },
+  "demand-sellability": { component: DemandSellability, module: "products" },
   boxes: { component: BoxesView, module: "boxes" },
   customers: { component: Customers, module: "customers" },
   sales: { component: Sales, module: "sales" },
@@ -47,6 +50,8 @@ function AuthenticatedApp() {
   // Only set initial page once — don't reset when can() stabilizes
   const [active, setActive] = useState(firstAllowed);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Analysis imports survive navigation but clear when the authenticated app unmounts.
+  const [demandDataset, setDemandDataset] = useState(null);
   const initialized = useRef(false);
 
   useEffect(() => {
@@ -79,7 +84,7 @@ function AuthenticatedApp() {
         <div className="lg:ml-64 min-w-0">
           <Header title={title} subtitle={subtitle} onMenuClick={() => setSidebarOpen(true)} />
           <ErrorBoundary key={active}>
-            <PageComponent />
+            {active === "demand-sellability" && allowed ? <PageComponent dataset={demandDataset} setDataset={setDemandDataset} /> : <PageComponent />}
           </ErrorBoundary>
         </div>
       </div>
