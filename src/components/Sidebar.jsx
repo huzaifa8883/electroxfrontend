@@ -1,12 +1,13 @@
 import {
   LayoutDashboard, Package, Users, Receipt, ScrollText,
-  BarChart3, Boxes, Zap, ShieldCheck, LogOut, X, List, FilePlus2,
+  BarChart3, TrendingUp, Boxes, Zap, ShieldCheck, LogOut, X, List, FilePlus2,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
 const NAV_ITEMS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, module: "dashboard" },
   { id: "products", label: "Products", icon: Package, module: "products" },
+  { id: "demand-sellability", label: "Demand & Sellability", icon: TrendingUp, module: "products" },
   { id: "boxes", label: "Boxes", icon: Boxes, module: "boxes" },
   { id: "customers", label: "Customers", icon: Users, module: "customers" },
   { id: "sales", label: "Add Sale", icon: FilePlus2, module: "sales" },
