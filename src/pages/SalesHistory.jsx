@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import {
   Receipt, Search, X, Printer, List, AlertTriangle, RotateCcw, Loader2,
   Filter, Calendar, User, Package, Tag,
@@ -16,7 +16,11 @@ export default function SalesHistory() {
   const [productSearch, setProductSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
 
+  const activeRequest = useRef(null);
   const loadSales = useCallback(() => {
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
     setLoading(true);
     setError(null);
     const params = { period };
@@ -25,22 +29,19 @@ export default function SalesHistory() {
     if (categoryFilter.trim()) params.category = categoryFilter.trim();
 
     return api
-      .getSales(params)
-      .then((r) => setSales(Array.isArray(r.data) ? r.data : []))
+      .getSales(params, controller.signal)
+      .then((r) => { if (!controller.signal.aborted) setSales(Array.isArray(r.data) ? r.data : []); })
       .catch((err) =>
-        setError(err.response?.data?.error || "Couldn't load sales history. Check connection.")
+        !controller.signal.aborted && setError(err.response?.data?.error || "Couldn't load sales history. Check connection.")
       )
-      .finally(() => setLoading(false));
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
   }, [period, customerSearch, productSearch, categoryFilter]);
 
   useEffect(() => {
-    loadSales();
-  }, [period]);
-
-  useEffect(() => {
-    const t = setTimeout(() => loadSales(), 400);
-    return () => clearTimeout(t);
-  }, [customerSearch, productSearch, categoryFilter]);
+    const delay = customerSearch || productSearch || categoryFilter ? 300 : 0;
+    const t = setTimeout(loadSales, delay);
+    return () => { clearTimeout(t); activeRequest.current?.abort(); };
+  }, [loadSales]);
 
   const openInvoice = async (s) => {
     try {
