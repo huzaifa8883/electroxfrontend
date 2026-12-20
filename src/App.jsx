@@ -1,16 +1,17 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import Sidebar from "./components/Sidebar";
 import Header from "./components/Header";
-import Dashboard from "./pages/Dashboard";
-import Products from "./pages/Products";
-import DemandSellability from "./pages/DemandSellability";
-import BoxesView from "./pages/BoxesView";
-import Sales from "./pages/Sales";
-import SalesHistory from "./pages/SalesHistory";
-import StockLedger from "./pages/StockLedger";
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Products = lazy(() => import("./pages/Products"));
+const DemandSellability = lazy(() => import("./pages/DemandSellability"));
+const BoxesView = lazy(() => import("./pages/BoxesView"));
+const Sales = lazy(() => import("./pages/Sales"));
+const SalesHistory = lazy(() => import("./pages/SalesHistory"));
+const StockLedger = lazy(() => import("./pages/StockLedger"));
 import Login from "./pages/Login";
-import UserManagement from "./pages/UserManagement";
-import { Customers, Reports } from "./pages/SimplePages";
+const UserManagement = lazy(() => import("./pages/UserManagement"));
+const Customers = lazy(() => import("./pages/SimplePages").then(m => ({ default: m.Customers })));
+const Reports = lazy(() => import("./pages/SimplePages").then(m => ({ default: m.Reports })));
 import { InventoryProvider } from "./context/InventoryContext";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -84,7 +85,9 @@ function AuthenticatedApp() {
         <div className="lg:ml-64 min-w-0">
           <Header title={title} subtitle={subtitle} onMenuClick={() => setSidebarOpen(true)} />
           <ErrorBoundary key={active}>
+            <Suspense fallback={<div className="p-8 text-sm text-slate-400">Loading section…</div>}>
             {active === "demand-sellability" && allowed ? <PageComponent dataset={demandDataset} setDataset={setDemandDataset} /> : <PageComponent />}
+            </Suspense>
           </ErrorBoundary>
         </div>
       </div>
@@ -119,3 +122,4 @@ export default function App() {
     </ErrorBoundary>
   );
 }
+
