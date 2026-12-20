@@ -12,7 +12,7 @@ export default function Dashboard() {
     api.getStats()
       .then((r) => setStats(r.data && typeof r.data === "object" ? r.data : null))
       .catch(console.error);
-    api.getLowStock()
+    api.getLowStock(6)
       .then((r) => setLowStock(Array.isArray(r.data) ? r.data : []))
       .catch(console.error);
     api.getTopSellers(5)
