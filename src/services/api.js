@@ -34,9 +34,9 @@ export const updateRole = (id, data) => api.put(`/roles/${id}`, data);
 export const deleteRole = (id) => api.delete(`/roles/${id}`);
 
 /* ---------------- Products ---------------- */
-export const getProducts = (params) => api.get("/products", { params });
+export const getProducts = (params, signal) => api.get("/products", { params, signal, timeout: 30000 });
 export const getDemandSnapshot = () => api.get("/products/demand-snapshot", { responseType: "text" });
-export const getProduct = (id) => api.get(`/products/${id}`);
+export const getProduct = (id, signal) => api.get(`/products/${id}`, { signal, timeout: 30000 });
 export const createProduct = (data) => api.post("/products", data);
 export const updateProduct = (id, data) => api.put(`/products/${id}`, data);
 export const assignBox = (id, box_id) => api.patch(`/products/${id}/box`, { box_id });
@@ -51,12 +51,35 @@ export const uploadProductImage = (file) => {
 };
 
 // Resolves a stored image path (e.g. "/uploads/products/xyz.jpg") to a full URL
-export const resolveImageUrl = (url) => {
-  if (!url) return null;
-  if (/^https?:\/\//i.test(url)) return url;
+export const resolveImageUrl = (value) => {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const url = value.trim();
+  if (/^data:image\//i.test(url)) return url;
   const base = (import.meta.env.VITE_API_URL || "https://electroxbackend.work.gd/api").replace(/\/api\/?$/, "");
-  return `${base}${url.startsWith("/") ? "" : "/"}${url}`;
+  try {
+    const parsed = new URL(url, new URL(base + "/", window.location.origin));
+    if (!["http:", "https:"].includes(parsed.protocol)) return null;
+    // Avoid blocked mixed-content images when opened from the HTTPS inventory.
+    if (window.location.protocol === "https:" && parsed.protocol === "http:") parsed.protocol = "https:";
+    return parsed.href;
+  } catch { return null; }
 };
+
+// Only the inventory's own uploaded images have locally generated thumbnails.
+export function resolveThumbnailUrl(value) {
+  const original = resolveImageUrl(value);
+  if (!original) return null;
+  try {
+    const url = new URL(original);
+    const base = new URL((import.meta.env.VITE_API_URL || "https://electroxbackend.work.gd/api"), window.location.origin);
+    if (window.location.protocol === "https:" && base.protocol === "http:") base.protocol = "https:";
+    if (url.origin !== base.origin) return null;
+    const match = url.pathname.match(/^\/uploads\/products\/([^/]+)$/);
+    if (!match || !/\.(jpe?g|png|webp|gif|bmp|tiff?|ico|avif|heic|heif)$/i.test(match[1])) return null;
+    url.pathname = "/uploads/product-thumbnails/" + match[1] + ".webp";
+    return url.href;
+  } catch { return null; }
+}
 
 /* ---------------- Boxes ---------------- */
 export const getBoxes = () => api.get("/boxes");
@@ -67,13 +90,13 @@ export const deleteBox = (id) => api.delete(`/boxes/${id}`);
 
 /* ---------------- POS / Sales ---------------- */
 export const checkout = (payload) => api.post("/pos/checkout", payload);
-export const getSales = (params) => api.get("/pos/sales", { params });
+export const getSales = (params, signal) => api.get("/pos/sales", { params, signal, timeout: 30000 });
 export const getSale = (id) => api.get(`/pos/sales/${id}`);
 
 /* ---------------- Dashboard ---------------- */
 export const getStats = (days) => api.get("/dashboard/stats", { params: { days } });
 export const getTopSellers = (limit, days) => api.get("/dashboard/top-sellers", { params: { limit, days } });
-export const getLowStock = () => api.get("/dashboard/low-stock");
+export const getLowStock = (limit) => api.get("/dashboard/low-stock", { params: { limit } });
 export const getRevenueGraph = (days) => api.get("/dashboard/revenue-graph", { params: { days } });
 
 /* ---------------- Customers ---------------- */
