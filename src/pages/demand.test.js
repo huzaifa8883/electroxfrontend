@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {parseCSV,mergeProducts,toCSV,exportRows} from './csv.js';
 import {scoreProduct} from './scoring.js';
-const rows=parseCSV(fs.readFileSync(new URL('../../../electroxbackend/data/electrox_products.csv',import.meta.url),'utf8'));
+const rows=parseCSV(fs.readFileSync(new URL('../../../electroxbackend/src/routes/electrox_products.csv',import.meta.url),'utf8'));
 const bySku=sku=>rows.find(p=>p.sku===sku);
 test('snapshot: all 719 unique SKUs, 4870 units, 26 original columns',()=>{assert.equal(rows.length,719);assert.equal(new Set(rows.map(p=>p.sku)).size,719);assert.equal(rows.reduce((a,p)=>a+Number(p.stock),0),4870);assert.equal(Object.keys(rows[0]).length,26);});
 test('every score is bounded and additive; no missing reason or priority',()=>{for(const p of rows){const s=scoreProduct(p);for(const [key,max] of [['pk',22],['global',13],['breadth',30],['urgency',10],['fit',20],['marginPoints',5],['demand',35],['sellability',40],['priceScore',25],['total',100]])assert.ok(Number.isInteger(s[key])&&s[key]>=0&&s[key]<=max,`${p.sku} ${key}`);assert.equal(s.total,s.demand+s.sellability+s.priceScore);assert.equal(s.demand,s.pk+s.global);assert.equal(s.sellability,s.breadth+s.urgency);assert.equal(s.priceScore,s.fit+s.marginPoints);for(const field of ['demandReason','buyerReason','priceReason','summary','action','priority','confidence'])assert.ok(s[field]);}});
