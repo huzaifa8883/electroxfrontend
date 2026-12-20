@@ -1,20 +1,26 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ShoppingCart, Plus, Minus, Trash2, Search } from "lucide-react";
 import * as api from "../services/api";
+import Pagination from "../components/Pagination";
+const PAGE_SIZE = 36;
 
 export default function POS() {
   const [products, setProducts] = useState([]);
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [error, setError] = useState("");
   const [cart, setCart] = useState([]); // {product, quantity}
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [processing, setProcessing] = useState(false);
   const [lastInvoice, setLastInvoice] = useState(null);
 
-  useEffect(() => { api.getProducts().then((r) => setProducts(r.data)); }, []);
+  useEffect(() => { api.getProducts({ view: "picker" }).then((r) => setProducts(r.data)).catch(() => setError("Unable to load products.")); }, []);
 
-  const filtered = products.filter(
+  const filtered = useMemo(() => products.filter(
     (p) => p.name.toLowerCase().includes(search.toLowerCase()) || p.sku.toLowerCase().includes(search.toLowerCase())
-  );
+  ), [products, search]);
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)));
+  const visible = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   const addToCart = (product) => {
     if (product.stock <= 0) return;
@@ -52,7 +58,7 @@ export default function POS() {
       setLastInvoice(data);
       setCart([]);
       // refresh stock levels immediately after sale
-      api.getProducts().then((r) => setProducts(r.data));
+      api.getProducts({ view: "picker" }).then((r) => setProducts(r.data)).catch(() => setError("Unable to load products."));
     } catch (err) {
       alert(err.response?.data?.error || "Checkout failed");
     } finally {
@@ -68,13 +74,13 @@ export default function POS() {
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             placeholder="Search by name or SKU..."
             className="w-full pl-9 pr-4 py-2.5 rounded-lg bg-white/5 border border-white/10 text-white text-sm focus:outline-none focus:ring-1 focus:ring-cyan-500/50"
           />
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-[70vh] overflow-y-auto pr-1">
-          {filtered.map((p) => (
+          {visible.map((p) => (
             <button
               key={p.id}
               onClick={() => addToCart(p)}
@@ -90,6 +96,8 @@ export default function POS() {
             </button>
           ))}
         </div>
+        {error && <p role="alert" className="text-rose-300 text-sm">{error}</p>}
+        <Pagination page={currentPage} pageSize={PAGE_SIZE} total={filtered.length} onPage={setPage} />
       </div>
 
       {/* Cart */}
@@ -150,3 +158,4 @@ export default function POS() {
     </div>
   );
 }
+
