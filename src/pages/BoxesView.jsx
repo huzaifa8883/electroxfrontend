@@ -1,6 +1,8 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { PackageSearch, Plus, Pencil, Trash2, X, Boxes, AlertTriangle, RotateCcw, Search, Check } from "lucide-react";
 import * as api from "../services/api";
+import Pagination from "../components/Pagination";
+const PAGE_SIZE = 36;
 
 export default function BoxesView() {
   const [boxes, setBoxes] = useState([]);
@@ -12,6 +14,11 @@ export default function BoxesView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [productSearch, setProductSearch] = useState("");
+  const [productPage, setProductPage] = useState(1);
+  const [pickerLoading, setPickerLoading] = useState(false);
+  const [pickerError, setPickerError] = useState("");
+  const pickerRequest = useRef(null);
+  const boxRequestId = useRef(0);
   const [assigningId, setAssigningId] = useState(null);
 
   const loadBoxes = () => {
@@ -24,23 +31,33 @@ export default function BoxesView() {
   };
 
   const loadAllProducts = () => {
-    api.getProducts()
-      .then((r) => setAllProducts(Array.isArray(r.data) ? r.data : []))
-      .catch(() => setAllProducts([]));
+    pickerRequest.current?.abort();
+    const controller = new AbortController();
+    pickerRequest.current = controller;
+    setPickerLoading(true);
+    setPickerError("");
+    api.getProducts({ view: "picker" }, controller.signal)
+      .then(r => { if (!controller.signal.aborted) setAllProducts(Array.isArray(r.data) ? r.data : []); })
+      .catch(() => { if (!controller.signal.aborted) setPickerError("Couldn't load products."); })
+      .finally(() => { if (!controller.signal.aborted) setPickerLoading(false); });
   };
 
   useEffect(() => {
     loadBoxes();
-    loadAllProducts();
+    return () => { pickerRequest.current?.abort(); boxRequestId.current++; };
   }, []);
 
   const openDetail = async (box) => {
+    const requestId = ++boxRequestId.current;
     try {
       const { data } = await api.getBox(box.id);
+      if (requestId !== boxRequestId.current) return;
       setSelectedBox(data);
       setProductSearch("");
+      setProductPage(1);
+      loadAllProducts();
     } catch (err) {
-      alert(err.response?.data?.error || "Couldn't load this box.");
+      if (requestId === boxRequestId.current) alert(err.response?.data?.error || "Couldn't load this box.");
     }
   };
 
@@ -95,7 +112,7 @@ export default function BoxesView() {
       await api.deleteBox(id);
       if (selectedBox?.id === id) setSelectedBox(null);
       loadBoxes();
-      loadAllProducts();
+      if (selectedBox && selectedBox.id !== id) loadAllProducts();
     } catch (err) {
       alert(err.response?.data?.error || "Couldn't delete this box.");
     }
@@ -113,6 +130,9 @@ export default function BoxesView() {
       );
     });
   }, [allProducts, productSearch]);
+
+  const pickerPage = Math.min(productPage, Math.max(1, Math.ceil(filteredProducts.length / PAGE_SIZE)));
+  const visibleProducts = filteredProducts.slice((pickerPage - 1) * PAGE_SIZE, pickerPage * PAGE_SIZE);
 
   const productsInBox = useMemo(() => {
     if (!selectedBox) return [];
@@ -209,7 +229,7 @@ export default function BoxesView() {
                 </p>
               </div>
             </div>
-            <button onClick={() => setSelectedBox(null)} className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-white/10">
+            <button onClick={() => { boxRequestId.current++; pickerRequest.current?.abort(); setSelectedBox(null); }} className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-white/10">
               <X size={18} />
             </button>
           </div>
@@ -244,7 +264,7 @@ export default function BoxesView() {
                 <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
                 <input
                   value={productSearch}
-                  onChange={(e) => setProductSearch(e.target.value)}
+                  onChange={(e) => { setProductSearch(e.target.value); setProductPage(1); }}
                   placeholder="Search by product name, SKU…"
                   className="input-field pl-8 text-sm py-1.5 w-full"
                 />
@@ -252,10 +272,12 @@ export default function BoxesView() {
             </div>
 
             <div className="max-h-80 overflow-y-auto space-y-1.5">
-              {filteredProducts.length === 0 && (
+              {pickerLoading && <p role="status" className="text-xs text-slate-400 py-3">Loading products…</p>}
+              {pickerError && <button className="btn-secondary" onClick={loadAllProducts}>{pickerError} Retry</button>}
+              {!pickerLoading && !pickerError && filteredProducts.length === 0 && (
                 <p className="text-sm text-slate-500 text-center py-6">No products found.</p>
               )}
-              {filteredProducts.map((p) => {
+              {!pickerLoading && !pickerError && visibleProducts.map((p) => {
                 const isInThisBox = String(p.box_id) === String(selectedBox.id);
                 const isAssigning = assigningId === p.id;
                 return (
@@ -296,6 +318,7 @@ export default function BoxesView() {
                 );
               })}
             </div>
+            <Pagination page={pickerPage} pageSize={PAGE_SIZE} total={filteredProducts.length} disabled={pickerLoading || !!pickerError} onPage={setProductPage} />
           </div>
         </div>
       )}
@@ -348,4 +371,6 @@ export default function BoxesView() {
     </div>
   );
 }
+
+
 
