@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Plus, Pencil, Trash2, X, Package, Search, LayoutGrid, Table as TableIcon,
   ImagePlus, Loader2, AlertTriangle, RotateCcw, ChevronLeft, ChevronRight,
   MapPin, Box, Tag, Layers, FileText, List, Eye, Camera, Image as ImageIcon,
 } from "lucide-react";
 import * as api from "../services/api";
+import ProductImage from "../components/ProductImage";
+import Pagination from "../components/Pagination";
+const PAGE_SIZE = 24;
 export const CATEGORIES = [
   // Existing
   "Solar",
@@ -111,6 +114,12 @@ function parseCharacteristics(text) {
 
 export default function Products() {
   const [products, setProducts] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [revision, setRevision] = useState(0);
+  const [loadedQuery, setLoadedQuery] = useState("");
+  const detailRequest = useRef(null);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [boxes, setBoxes] = useState([]);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -130,44 +139,53 @@ export default function Products() {
   const [detail, setDetail] = useState(null);
   const [detailIdx, setDetailIdx] = useState(0);
 
-  const load = () => {
-    setLoading(true);
-    setError(null);
-    return api.getProducts()
-      .then((r) => setProducts(Array.isArray(r.data) ? r.data : []))
-      .catch((err) => setError(err.response?.data?.error || "Couldn't load products. Check your connection and try again."))
-      .finally(() => setLoading(false));
-  };
+  const load = () => setRevision(v => v + 1);
+  const queryKey = JSON.stringify([page, search.trim(), categoryFilter, stockFilter, boxFilter]);
+  const hasList = loadedQuery === queryKey;
 
   useEffect(() => {
-    load();
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    const timer = setTimeout(async () => {
+      try {
+        const { data } = await api.getProducts({
+          page, limit: PAGE_SIZE, view: "catalog",
+          search: search.trim() || undefined,
+          category: categoryFilter || undefined,
+          stock_status: stockFilter || undefined,
+          box_id: boxFilter || undefined,
+        }, controller.signal);
+        if (controller.signal.aborted) return;
+        if (!Array.isArray(data?.items) || !Number.isFinite(data.total)) {
+          throw new Error("Please update the backend before using product pagination.");
+        }
+        const lastPage = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
+        if (page > lastPage) { setPage(lastPage); return; }
+        setProducts(data.items);
+        setTotal(data.total);
+        setLoadedQuery(queryKey);
+      } catch (err) {
+        if (!controller.signal.aborted) setError(err.response?.data?.error || err.message || "Couldn't load products.");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }, search.trim() ? 250 : 0);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [queryKey, revision]);
+
+  useEffect(() => {
     api.getBoxes().then((r) => setBoxes(Array.isArray(r.data) ? r.data : [])).catch(() => setBoxes([]));
+    return () => detailRequest.current?.abort();
   }, []);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return products.filter((p) => {
-      const matchesSearch = !q
-        || (p.name || "").toLowerCase().includes(q)
-        || (p.sku || "").toLowerCase().includes(q)
-        || (p.category || "").toLowerCase().includes(q)
-        || (p.box_number || "").toLowerCase().includes(q)
-        || (p.description || "").toLowerCase().includes(q);
-      const matchesCategory = !categoryFilter || p.category === categoryFilter;
-      const status = stockStatus(p).label;
-      const matchesStock = !stockFilter || status === stockFilter;
-      const matchesBox = !boxFilter
-        || (boxFilter === "__none__" && !p.box_id)
-        || (String(p.box_id) === String(boxFilter));
-      return matchesSearch && matchesCategory && matchesStock && matchesBox;
-    });
-  }, [products, search, categoryFilter, stockFilter, boxFilter]);
-
+  // The server searches the entire catalogue, not just the current 24 products.
+  const filtered = products;
 
   const quickChangeBox = async (productId, boxId) => {
     try {
       await api.assignBox(productId, boxId || null);
-      await load();
+      load();
       // refresh detail if open
       setDetail((prev) => {
         if (!prev || prev.id !== productId) return prev;
@@ -183,13 +201,20 @@ export default function Products() {
     }
   };
 
+  const cancelProductRequest = () => {
+    detailRequest.current?.abort();
+    detailRequest.current = null;
+    setDetailLoading(false);
+  };
+
   const openCreate = () => {
+    cancelProductRequest();
     setEditing(null);
     setForm(emptyForm);
     setShowForm(true);
   };
 
-  const openEdit = (p) => {
+  const editFullProduct = (p) => {
     setEditing(p);
     const imgs = galleryOf(p);
     setForm({
@@ -214,10 +239,34 @@ export default function Products() {
     setShowForm(true);
   };
 
-  const openDetail = (p) => {
-    setDetail(p);
-    setDetailIdx(0);
+  // Never edit a compact list record: full descriptions, SEO and gallery
+  // fields are fetched by ID before opening the form.
+  const openProduct = async (p, edit = false) => {
+    detailRequest.current?.abort();
+    const controller = new AbortController();
+    detailRequest.current = controller;
+    setDetailLoading(true);
+    try {
+      const { data } = await api.getProduct(p.id, controller.signal);
+      if (controller.signal.aborted) return;
+      if (edit) {
+        setDetail(null);
+        editFullProduct(data);
+      } else {
+        setDetail({ ...data, thumbnail_urls: p.thumbnail_urls || data.thumbnail_urls });
+        setDetailIdx(0);
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) alert(err.response?.data?.error || "Couldn't load this product. Please retry.");
+    } finally {
+      if (detailRequest.current === controller) {
+        detailRequest.current = null;
+        setDetailLoading(false);
+      }
+    }
   };
+  const openEdit = (p) => openProduct(p, true);
+  const openDetail = (p) => openProduct(p);
 
   const handleImagesChange = async (e) => {
     const files = Array.from(e.target.files || []);
@@ -303,6 +352,7 @@ export default function Products() {
         ));
         setDetail((previous) => previous?.id === editing.id ? { ...previous, ...data, box_number: box?.box_number ?? null } : previous);
         setShowForm(false);
+        load();
         // Scroll only if the edited item is no longer in the viewport.
         requestAnimationFrame(() => {
           const item = document.getElementById(`product-${editing.id}`);
@@ -310,6 +360,7 @@ export default function Products() {
         });
       } else {
         setShowForm(false);
+        setPage(1);
         load();
       }
     } catch (err) {
@@ -354,14 +405,14 @@ export default function Products() {
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             placeholder="Search by name, SKU, box, category or description..."
             className="input-field pl-9"
           />
         </div>
         <select
           value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
+          onChange={(e) => { setCategoryFilter(e.target.value); setPage(1); }}
           className="input-field w-auto"
         >
           <option value="">All categories</option>
@@ -369,7 +420,7 @@ export default function Products() {
         </select>
         <select
           value={stockFilter}
-          onChange={(e) => setStockFilter(e.target.value)}
+          onChange={(e) => { setStockFilter(e.target.value); setPage(1); }}
           className="input-field w-auto"
         >
           <option value="">All stock</option>
@@ -379,7 +430,7 @@ export default function Products() {
         </select>
         <select
           value={boxFilter}
-          onChange={(e) => setBoxFilter(e.target.value)}
+          onChange={(e) => { setBoxFilter(e.target.value); setPage(1); }}
           className="input-field w-auto"
         >
           <option value="">All boxes</option>
@@ -398,13 +449,13 @@ export default function Products() {
         </div>
       </div>
 
-      {loading && (
+      {(loading || !hasList) && !error && !hasList && (
         <div className="flex items-center justify-center gap-2 text-slate-400 text-sm py-16">
           <Loader2 size={18} className="animate-spin" /> Loading products…
         </div>
       )}
 
-      {!loading && error && (
+      {error && (
         <div className="glass-card border-rose-500/20 bg-rose-500/5 p-8 text-center">
           <AlertTriangle size={22} className="text-rose-400 mx-auto mb-3" />
           <p className="text-white font-medium mb-1">Couldn't load products</p>
@@ -413,9 +464,14 @@ export default function Products() {
         </div>
       )}
 
-      {!loading && !error && view === "grid" && (
+      {hasList && !error && (
+        <Pagination page={page} pageSize={PAGE_SIZE} total={total} disabled={loading}
+          onPage={setPage} />
+      )}
+      {hasList && loading && !error && <p role="status" className="text-xs text-slate-400 mb-2">Refreshing products…</p>}
+      {hasList && !error && view === "grid" && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-          {filtered.map((p) => {
+          {filtered.map((p, index) => {
             const status = stockStatus(p);
             const margin = marginPercent(p);
             const fillPct = Math.min(100, Math.round((p.stock / Math.max(p.min_stock * 3, 1)) * 100));
@@ -424,12 +480,12 @@ export default function Products() {
               <div
                 key={p.id}
                 id={`product-${p.id}`}
-                className="group relative rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.07] to-white/[0.02] backdrop-blur-xl overflow-hidden hover:border-cyan-500/40 hover:shadow-lg hover:shadow-cyan-500/5 transition-all duration-300 cursor-pointer"
+                className="group relative rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.07] to-white/[0.02] overflow-hidden hover:border-cyan-500/40 hover:shadow-lg hover:shadow-cyan-500/5 transition-all duration-300 cursor-pointer"
                 onClick={() => openDetail(p)}
               >
                 <div className="relative aspect-[4/3] bg-gradient-to-br from-slate-800 to-slate-900 flex items-center justify-center overflow-hidden">
                   {imgs[0] ? (
-                    <img src={api.resolveImageUrl(imgs[0])} alt={p.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                    <ProductImage sources={imgs} alt={p.name} thumbnail cachedThumbnails={p.thumbnail_urls} eager={index < 4} placeholderSize={40} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
                   ) : (
                     <Package size={40} className="text-slate-600" />
                   )}
@@ -491,7 +547,7 @@ export default function Products() {
         </div>
       )}
 
-      {!loading && !error && view === "table" && (
+      {hasList && !error && view === "table" && (
         <div className="rounded-2xl border border-white/10 bg-white/5 backdrop-blur-xl overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-white/5 text-slate-400 text-xs uppercase">
@@ -505,7 +561,7 @@ export default function Products() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((p) => {
+              {filtered.map((p, index) => {
                 const imgs = galleryOf(p);
                 return (
                   <tr
@@ -518,7 +574,7 @@ export default function Products() {
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-lg bg-slate-800 overflow-hidden flex items-center justify-center shrink-0">
                           {imgs[0] ? (
-                            <img src={api.resolveImageUrl(imgs[0])} alt={p.name} className="w-full h-full object-cover" />
+                            <ProductImage sources={imgs} alt={p.name} thumbnail cachedThumbnails={p.thumbnail_urls} eager={index < 8} placeholderSize={16} />
                           ) : <Package size={16} className="text-slate-600" />}
                         </div>
                         <div className="min-w-0">
@@ -551,6 +607,20 @@ export default function Products() {
         </div>
       )}
 
+      {hasList && !error && total > PAGE_SIZE && (
+        <Pagination page={page} pageSize={PAGE_SIZE} total={total} disabled={loading}
+          onPage={n => { setPage(n); window.scrollTo({ top: 0, behavior: "auto" }); }} />
+      )}
+
+      {detailLoading && (
+        <div className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4">
+          <div className="glass-card p-5 flex flex-col items-center gap-4">
+            <p className="flex items-center gap-2 text-sm text-slate-200"><Loader2 size={18} className="animate-spin" /> Loading product details…</p>
+            <button className="btn-secondary" onClick={cancelProductRequest}>Cancel</button>
+          </div>
+        </div>
+      )}
+
       {detail && (() => {
         const imgs = galleryOf(detail);
         const status = stockStatus(detail);
@@ -568,7 +638,7 @@ export default function Products() {
                   <ChevronLeft size={16} /> Back to products
                 </button>
                 <div className="flex gap-2">
-                  <button onClick={() => { openEdit(detail); setDetail(null); }} className="btn-secondary text-sm">
+                  <button onClick={() => openEdit(detail)} className="btn-secondary text-sm">
                     <Pencil size={14} /> Edit
                   </button>
                   <button onClick={() => remove(detail.id)} className="px-3 py-2 rounded-lg bg-rose-500/10 text-rose-300 border border-rose-500/20 text-sm hover:bg-rose-500/20 flex items-center gap-1.5">
@@ -585,7 +655,7 @@ export default function Products() {
                   <div className="p-5 sm:p-6 border-b lg:border-b-0 lg:border-r border-white/10">
                     <div className="relative aspect-square rounded-xl bg-slate-900 overflow-hidden flex items-center justify-center border border-white/5">
                       {activeImg ? (
-                        <img src={api.resolveImageUrl(activeImg)} alt={detail.name} className="w-full h-full object-contain" />
+                        <ProductImage sources={[activeImg]} alt={detail.name} eager placeholderSize={64} className="w-full h-full object-contain" />
                       ) : (
                         <Package size={64} className="text-slate-700" />
                       )}
@@ -616,7 +686,7 @@ export default function Products() {
                               i === detailIdx ? "border-cyan-400 opacity-100" : "border-transparent opacity-60 hover:opacity-100"
                             }`}
                           >
-                            <img src={api.resolveImageUrl(url)} alt="" className="w-full h-full object-cover" />
+                            <ProductImage sources={[url]} thumbnail cachedThumbnails={detail.thumbnail_urls} />
                           </button>
                         ))}
                       </div>
@@ -785,7 +855,7 @@ export default function Products() {
               <div className="flex flex-wrap gap-2.5">
                 {form.images.map((url, i) => (
                   <div key={url + i} className="relative w-20 h-20 rounded-xl overflow-hidden border border-white/10 group">
-                    <img src={api.resolveImageUrl(url)} alt="" className="w-full h-full object-cover" />
+                    <ProductImage sources={[url]} thumbnail />
                     {i === 0 && (
                       <span className="absolute bottom-0 inset-x-0 text-[9px] text-center bg-cyan-500/80 text-white py-0.5 font-medium">Cover</span>
                     )}
