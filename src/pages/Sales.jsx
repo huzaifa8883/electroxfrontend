@@ -1,14 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ShoppingCart, Plus, Minus, Trash2, Search, X, Printer,
   AlertTriangle, RotateCcw, Loader2, FilePlus2,
 } from "lucide-react";
 import * as api from "../services/api";
+import Pagination from "../components/Pagination";
+const PICKER_PAGE_SIZE = 36;
 
 export default function Sales() {
   const [products, setProducts] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [search, setSearch] = useState("");
+  const [pickerPage, setPickerPage] = useState(1);
   const [cart, setCart] = useState([]);
   const [customerId, setCustomerId] = useState("");
   const [discount, setDiscount] = useState(0);
@@ -23,7 +26,7 @@ export default function Sales() {
   const loadPickerData = () => {
     setLoadError(null);
     setLoading(true);
-    Promise.all([api.getProducts(), api.getCustomers()])
+    Promise.all([api.getProducts({ view: "picker" }), api.getCustomers()])
       .then(([p, c]) => {
         setProducts(Array.isArray(p.data) ? p.data : []);
         setCustomers(Array.isArray(c.data) ? c.data : []);
@@ -38,12 +41,12 @@ export default function Sales() {
     loadPickerData();
   }, []);
 
-  const filtered = products.filter(
-    (p) =>
-      (p.name || "").toLowerCase().includes(search.toLowerCase()) ||
-      (p.sku || "").toLowerCase().includes(search.toLowerCase()) ||
-      (p.category || "").toLowerCase().includes(search.toLowerCase())
-  );
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return products.filter(p => [p.name, p.sku, p.category].some(v => String(v || "").toLowerCase().includes(q)));
+  }, [products, search]);
+  const currentPickerPage = Math.min(pickerPage, Math.max(1, Math.ceil(filtered.length / PICKER_PAGE_SIZE)));
+  const visibleProducts = filtered.slice((currentPickerPage - 1) * PICKER_PAGE_SIZE, currentPickerPage * PICKER_PAGE_SIZE);
 
   const addToCart = (product) => {
     if (!product || product.stock <= 0) return;
@@ -166,13 +169,13 @@ export default function Sales() {
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
             <input
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSearch(e.target.value); setPickerPage(1); }}
               placeholder="Search by name, SKU or category..."
               className="input-field pl-9"
             />
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-[65vh] overflow-y-auto pr-1">
-            {filtered.map((p) => (
+            {visibleProducts.map((p) => (
               <button
                 key={p.id}
                 onClick={() => addToCart(p)}
@@ -197,6 +200,7 @@ export default function Sales() {
               </p>
             )}
           </div>
+          <Pagination page={currentPickerPage} pageSize={PICKER_PAGE_SIZE} total={filtered.length} onPage={setPickerPage} />
         </div>
 
         {/* Cart */}
